@@ -1,0 +1,61 @@
+# GitLab CI/CD for Spring Boot Shopping application
+# Java 8, Maven, MySQL (for tests), build + test + artifact
+
+variables:
+  MAVEN_OPTS: "-Dmaven.repo.local=$CI_PROJECT_DIR/.m2/repository"
+  MAVEN_CLI_OPTS: "--batch-mode --errors --fail-at-end --show-version"
+
+default:
+  image: maven:3.8.6-eclipse-temurin-8
+  cache:
+    key: "${CI_COMMIT_REF_SLUG}"
+    paths:
+      - .m2/repository
+
+stages:
+  - build
+  - test
+  - package
+
+# Compile and run tests (with MySQL service for DB tests)
+build:
+  stage: build
+  script:
+    - mvn $MAVEN_CLI_OPTS compile
+  artifacts:
+    paths:
+      - target/
+
+# Run tests against MySQL service
+test:
+  stage: test
+  services:
+    - name: mysql:8.0
+      alias: mysql
+  variables:
+    MYSQL_ROOT_PASSWORD: root
+    MYSQL_DATABASE: shopping
+    MYSQL_USER: shopping_user
+    MYSQL_PASSWORD: shopping_pass
+  script:
+    - mvn $MAVEN_CLI_OPTS test -Dspring.datasource.url=jdbc:mysql://mysql:3306/shopping?useSSL=false -Dspring.datasource.username=shopping_user -Dspring.datasource.password=shopping_pass
+  artifacts:
+    when: always
+    reports:
+      junit: target/surefire-reports/TEST-*.xml
+    paths:
+      - target/surefire-reports/
+  dependencies:
+    - build
+
+# Package JAR (skip tests; already ran in test stage)
+package:
+  stage: package
+  script:
+    - mvn $MAVEN_CLI_OPTS package -DskipTests
+  artifacts:
+    paths:
+      - target/*.jar
+    expire_in: 1 week
+  dependencies:
+    - build
